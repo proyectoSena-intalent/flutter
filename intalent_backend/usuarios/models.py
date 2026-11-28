@@ -240,3 +240,57 @@ class RecuperacionContraseña(models.Model):
     def __str__(self):
         return f"Recuperación de contraseña - {self.usuario.correo}"
 
+
+
+class EvidenciaAceptacionLegalQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError('La evidencia legal es inmutable.')
+
+    def delete(self):
+        raise ValueError('La evidencia legal es inmutable.')
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValueError('La evidencia legal es inmutable.')
+
+
+class EvidenciaAceptacionLegal(models.Model):
+    """Registro probatorio de aceptación. Los registros no se editan ni eliminan."""
+
+    objects = EvidenciaAceptacionLegalQuerySet.as_manager()
+
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='aceptaciones_legales'
+    )
+    usuario_id_respaldo = models.CharField(max_length=64)
+    correo_respaldo = models.EmailField(max_length=254)
+    fecha_hora = models.DateTimeField(auto_now_add=True)
+    zona_horaria = models.CharField(max_length=64, default='America/Bogota')
+    ip_cliente = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=1000, blank=True)
+    version_terminos = models.CharField(max_length=20, default='1.0')
+    version_privacidad = models.CharField(max_length=20, default='1.0')
+    acepto_terminos = models.BooleanField(default=False)
+    autorizo_datos = models.BooleanField(default=False)
+    url_origen = models.URLField(max_length=500, blank=True)
+
+    class Meta:
+        verbose_name = 'Evidencia de aceptación legal'
+        verbose_name_plural = 'Evidencias de aceptación legal'
+        ordering = ['-fecha_hora']
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValueError('La evidencia legal es inmutable.')
+        if not (self.acepto_terminos and self.autorizo_datos):
+            raise ValueError('Se requieren ambas aceptaciones.')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('La evidencia legal es inmutable.')
+
+    def __str__(self):
+        return f'{self.correo_respaldo} - {self.fecha_hora}'

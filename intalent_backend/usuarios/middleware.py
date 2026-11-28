@@ -20,6 +20,8 @@ class AutenticacionMiddleware:
         # Rutas públicas de InTalent
         rutas_publicas = [
             'login',
+            'terminos_condiciones',
+            'politica_privacidad',
             'registro',
             'invitado',
             'api_login',

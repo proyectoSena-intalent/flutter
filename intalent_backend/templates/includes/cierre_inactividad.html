@@ -1,0 +1,29 @@
+{% if request.session.usuario_id %}
+<script>
+(function () {
+    "use strict";
+    const TIEMPO_INACTIVIDAD = 5 * 60 * 1000;
+    const URL_CIERRE_SESION = "{% url 'logout' %}";
+    let temporizador;
+
+    function reiniciarTemporizador() {
+        window.clearTimeout(temporizador);
+        temporizador = window.setTimeout(function () {
+            window.location.replace(URL_CIERRE_SESION);
+        }, TIEMPO_INACTIVIDAD);
+    }
+
+    ["mousemove", "mousedown", "click", "keydown", "scroll", "touchstart", "touchmove", "wheel"]
+        .forEach(function (evento) {
+            document.addEventListener(evento, reiniciarTemporizador, { passive: true });
+        });
+
+    // No se considera actividad el tráfico automático de notificaciones/polling.
+    document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) reiniciarTemporizador();
+    });
+
+    reiniciarTemporizador();
+})();
+</script>
+{% endif %}

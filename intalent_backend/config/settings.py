@@ -165,6 +165,11 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # ==========================================================
+# SESIONES: expiración por inactividad y al cerrar el navegador
+SESSION_COOKIE_AGE = 300
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
 # IDIOMA Y ZONA HORARIA
 # ==========================================================
 

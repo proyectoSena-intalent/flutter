@@ -3,6 +3,8 @@ from . import views
 
 
 urlpatterns = [
+    path('terminos-y-condiciones/', views.terminos_condiciones, name='terminos_condiciones'),
+    path('politica-privacidad/', views.politica_privacidad, name='politica_privacidad'),
     path('registro/', views.registro, name='registro'),
     path('login/', views.login, name='login'),
     path('recuperar-contrasena/',views.recuperar_contraseña,name='recuperar_contraseña'),

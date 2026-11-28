@@ -345,6 +345,19 @@
 
             </div>
 
+            <div class="consentimiento-legal" style="margin-top:20px; font-size:13px; line-height:1.5;">
+                <label style="display:flex; align-items:flex-start; gap:9px; font-weight:normal;">
+                    <input type="checkbox" name="acepta_terminos" id="acepta_terminos" required
+                           style="width:auto; margin-top:3px;">
+                    <span>Acepto los <a href="{% url 'terminos_condiciones' %}" target="_blank" rel="noopener noreferrer">Términos y Condiciones</a>, incluida la comisión de intermediación del 10% sobre el valor del servicio.</span>
+                </label>
+                <label style="display:flex; align-items:flex-start; gap:9px; font-weight:normal;">
+                    <input type="checkbox" name="autoriza_datos" id="autoriza_datos" required
+                           style="width:auto; margin-top:3px;">
+                    <span>Autorizo el tratamiento de mis datos personales conforme a la <a href="{% url 'politica_privacidad' %}" target="_blank" rel="noopener noreferrer">Política de Privacidad y Tratamiento de Datos Personales</a>.</span>
+                </label>
+            </div>
+
             <!-- BOTÓN REGISTRAR -->
 
             <button type="submit">
@@ -622,7 +635,17 @@
 
         });
 
-    </script>
+    
+        formRegistro.addEventListener("submit", function(event) {
+            const terminos = document.getElementById("acepta_terminos");
+            const datos = document.getElementById("autoriza_datos");
+            if (!terminos.checked || !datos.checked) {
+                event.preventDefault();
+                alert("Debes aceptar los Términos y Condiciones y autorizar el tratamiento de datos personales.");
+                return false;
+            }
+        });
+</script>
 
 </body>
 </html>

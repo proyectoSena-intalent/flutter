@@ -511,6 +511,10 @@
                             ${{ servicio.precio }}
                         </p>
 
+                        <p style="font-size:13px; color:#475569; background:#f0f7ff; padding:9px; border-radius:8px;">
+                            InTalent cobra al Profesional una comisión del 10% sobre el valor final acordado. Esta comisión no es un cargo adicional para el Cliente.
+                        </p>
+
                         <p>
                             <strong>Profesional:</strong>
                             {{ servicio.profesional.nombre }}
@@ -587,5 +591,6 @@
 
     </div>
 
+    {% include 'includes/cierre_inactividad.html' %}
 </body>
 </html>

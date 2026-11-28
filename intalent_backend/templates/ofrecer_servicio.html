@@ -354,7 +354,10 @@
                  FORMULARIO ORIGINAL
             ========================= -->
 
-            <form method="POST">
+            <p style="font-size:13px; line-height:1.5; background:#f0f7ff; padding:10px; border-radius:8px;">
+    Al confirmar un servicio, InTalent liquida una comisión de intermediación del 10% sobre el valor final acordado, descontada del valor correspondiente al Profesional.
+</p>
+<form method="POST">
 
                 {% csrf_token %}
 
@@ -468,6 +471,7 @@
     </div>
 
 
+    {% include 'includes/cierre_inactividad.html' %}
 </body>
 
 </html>

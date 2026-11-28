@@ -2,9 +2,9 @@ from django.shortcuts import render, redirect
 from django.views.decorators.cache import never_cache
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import models
-from .models import Usuario, Servicio, Solicitud, Mensaje, Notificacion
+from .models import Usuario, Servicio, Solicitud, Mensaje, Notificacion, EvidenciaAceptacionLegal
 from calificaciones.models import Calificacion
-from .forms import ServicioForm
+from .forms import ServicioForm, RegistroConsentimientoForm
 
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden, JsonResponse
@@ -12,6 +12,9 @@ from django.db.models import Q, Count
 from django.urls import reverse
 from django.shortcuts import render, redirect, get_object_or_404
 from decimal import Decimal
+from django.core.exceptions import ValidationError
+from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
 
 
 
@@ -165,73 +168,73 @@ def notificaciones_chat(request):
 
 def registro(request):
     mensaje = ''
-
     if request.method == 'POST':
-
-        nombre = request.POST.get('nombre')
-        apellido = request.POST.get('apellido')
-        correo = request.POST.get('correo')
-        telefono = request.POST.get('telefono')
-        contraseña = request.POST.get('contraseña')
-        confirmar_contraseña = request.POST.get('confirmar_contraseña')
-
-        # Obtener la foto enviada
+        consentimiento = RegistroConsentimientoForm(request.POST)
+        nombre = request.POST.get('nombre', '').strip()
+        apellido = request.POST.get('apellido', '').strip()
+        correo = request.POST.get('correo', '').strip().lower()
+        telefono = request.POST.get('telefono', '').strip()
+        contraseña = request.POST.get('contraseña', '')
+        confirmar_contraseña = request.POST.get('confirmar_contraseña', '')
         foto = request.FILES.get('foto')
 
-        # Verificar que se haya seleccionado una foto
-        if not foto:
+        if not consentimiento.is_valid():
+            mensaje = 'Debes aceptar por separado los Términos y Condiciones y la Política de Tratamiento de Datos.'
+        elif not foto:
             mensaje = 'Debes seleccionar una foto de perfil.'
-
-            return render(
-                request,
-                'registro.html',
-                {'mensaje': mensaje}
-            )
-
-        # Verificar que las contraseñas coincidan
-        if contraseña != confirmar_contraseña:
+        elif contraseña != confirmar_contraseña:
             mensaje = 'Las contraseñas no coinciden.'
-
-            return render(
-                request,
-                'registro.html',
-                {'mensaje': mensaje}
-            )
-
-        # Verificar si el correo ya existe
-        if Usuario.objects.filter(correo=correo).exists():
+        elif Usuario.objects.filter(correo__iexact=correo).exists():
             mensaje = 'Ya existe una cuenta registrada con este correo.'
+        else:
+            try:
+                validate_password(contraseña)
+            except ValidationError as error:
+                mensaje = ' '.join(error.messages)
 
-            return render(
-                request,
-                'registro.html',
-                {'mensaje': mensaje}
-            )
+        if not mensaje:
+            with transaction.atomic():
+                usuario = Usuario.objects.create(
+                    nombre=nombre,
+                    apellido=apellido,
+                    correo=correo,
+                    telefono=telefono,
+                    contraseña=make_password(contraseña),
+                    tipo_usuario='cliente',
+                    foto=foto
+                )
 
-        # Encriptar contraseña
-        contraseña_segura = make_password(contraseña)
+                forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+                ip = forwarded_for.split(',')[0].strip() if forwarded_for else request.META.get('REMOTE_ADDR')
+                if ip:
+                    import ipaddress
+                    try:
+                        ip = str(ipaddress.ip_address(ip))
+                    except ValueError:
+                        ip = None
 
-        # Crear usuario y guardar foto
-        Usuario.objects.create(
-            nombre=nombre,
-            apellido=apellido,
-            correo=correo,
-            telefono=telefono,
-            contraseña=contraseña_segura,
-            tipo_usuario='cliente',
-            foto=foto
-        )
+                EvidenciaAceptacionLegal.objects.create(
+                    usuario=usuario,
+                    usuario_id_respaldo=str(usuario.pk),
+                    correo_respaldo=usuario.correo,
+                    ip_cliente=ip,
+                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:1000],
+                    version_terminos='1.0',
+                    version_privacidad='1.0',
+                    acepto_terminos=True,
+                    autorizo_datos=True,
+                    url_origen=request.build_absolute_uri(request.path)[:500]
+                )
+            return render(request, 'registro_exitoso.html')
 
-        return render(
-            request,
-            'registro_exitoso.html'
-        )
+    else:
+        consentimiento = RegistroConsentimientoForm()
 
-    return render(
-        request,
-        'registro.html',
-        {'mensaje': mensaje}
-    )
+    return render(request, 'registro.html', {
+        'mensaje': mensaje,
+        'consentimiento': consentimiento,
+    })
+
 
 def login(request):
 
@@ -249,6 +252,7 @@ def login(request):
                 contraseña,
                 usuario.contraseña
             ):
+                request.session.cycle_key()
                 request.session['usuario_id'] = usuario.id
                 return redirect('inicio')
             else:
@@ -694,12 +698,49 @@ def activar_profesional(request):
     if not usuario_id:
         return redirect('login')
 
-    usuario = Usuario.objects.get(id=usuario_id)
+    usuario = get_object_or_404(Usuario, id=usuario_id)
 
-    usuario.es_profesional = True
-    usuario.save()
+    if usuario.es_profesional:
+        return redirect('perfil')
 
-    return redirect('perfil')
+    if request.method == 'POST':
+        consentimiento = RegistroConsentimientoForm(request.POST)
+        if consentimiento.is_valid():
+            forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+            ip = forwarded_for.split(',')[0].strip() if forwarded_for else request.META.get('REMOTE_ADDR')
+            if ip:
+                import ipaddress
+                try:
+                    ip = str(ipaddress.ip_address(ip))
+                except ValueError:
+                    ip = None
+
+            with transaction.atomic():
+                EvidenciaAceptacionLegal.objects.create(
+                    usuario=usuario,
+                    usuario_id_respaldo=str(usuario.pk),
+                    correo_respaldo=usuario.correo,
+                    ip_cliente=ip,
+                    user_agent=request.META.get('HTTP_USER_AGENT', '')[:1000],
+                    version_terminos='1.0',
+                    version_privacidad='1.0',
+                    acepto_terminos=True,
+                    autorizo_datos=True,
+                    url_origen=request.build_absolute_uri(request.path)[:500]
+                )
+                usuario.es_profesional = True
+                usuario.save(update_fields=['es_profesional'])
+            return redirect('perfil')
+
+        mensaje = 'Debes aceptar por separado ambos documentos para activar tu perfil profesional.'
+    else:
+        consentimiento = RegistroConsentimientoForm()
+        mensaje = ''
+
+    return render(request, 'activar_profesional.html', {
+        'usuario': usuario,
+        'mensaje': mensaje,
+    })
 
 
 def solicitar_servicio(request, servicio_id):
@@ -1341,6 +1382,18 @@ def restablecer_contrasena(request, token):
                 }
             )
 
+        try:
+            validate_password(nueva_contrasena)
+        except ValidationError as error:
+            return render(
+                request,
+                'restablecer_contrasena.html',
+                {
+                    'error': ' '.join(error.messages),
+                    'token': token
+                }
+            )
+
         if len(nueva_contrasena) < 8:
 
             return render(
@@ -1384,3 +1437,16 @@ def restablecer_contrasena(request, token):
             'token': token
         }
     )
+
+def terminos_condiciones(request):
+    return render(request, 'terminos_condiciones.html', {
+        'version_documento': '1.0',
+        'fecha_actualizacion': '28 de noviembre de 2026',
+    })
+
+
+def politica_privacidad(request):
+    return render(request, 'politica_privacidad.html', {
+        'version_documento': '1.0',
+        'fecha_actualizacion': '28 de noviembre de 2026',
+    })
