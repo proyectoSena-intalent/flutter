@@ -195,6 +195,10 @@ STATICFILES_DIRS = [
     BASE_DIR / 'static',
 ]
 
+WHITENOISE_MIMETYPES = {
+    '.webmanifest': 'application/manifest+json',
+}
+
 # ==========================================================
 # ALMACENAMIENTO DE ARCHIVOS
 # ==========================================================
