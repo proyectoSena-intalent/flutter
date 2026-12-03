@@ -294,3 +294,39 @@ class EvidenciaAceptacionLegal(models.Model):
 
     def __str__(self):
         return f'{self.correo_respaldo} - {self.fecha_hora}'
+
+
+class TokenMovil(models.Model):
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name='tokens_moviles'
+    )
+
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        db_index=True
+    )
+
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    fecha_expiracion = models.DateTimeField()
+
+    fecha_revocacion = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    ultimo_uso = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    class Meta:
+        verbose_name = 'Token móvil'
+        verbose_name_plural = 'Tokens móviles'
+        ordering = ['-fecha_creacion']
+
+    def __str__(self):
+        return f'Token móvil de {self.usuario.correo}'

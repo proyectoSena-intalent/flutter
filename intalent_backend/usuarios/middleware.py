@@ -14,6 +14,13 @@ class AutenticacionMiddleware:
         if request.path_info.startswith('/admin/'):
             return self.get_response(request)
 
+        # Las API móviles gestionan su propia autenticación mediante token
+        if request.path_info.startswith('/api-'):
+            return self.get_response(request)
+        # Permitir la descarga pública del Service Worker de la PWA
+        if request.path_info == '/service-worker.js':
+            return self.get_response(request)
+
         # Obtener la ruta actual
         nombre_url = resolve(request.path_info).url_name
 

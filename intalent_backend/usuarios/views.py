@@ -1179,12 +1179,14 @@ from django.contrib.auth.hashers import check_password
 import json
 
 import secrets
+import hashlib
 
 from django.core.mail import send_mail
 from django.utils import timezone
 from datetime import timedelta
 
-from .models import RecuperacionContraseña
+from .models import RecuperacionContraseña, TokenMovil
+
 
 
 @csrf_exempt
@@ -1199,8 +1201,8 @@ def api_login(request):
     try:
         datos = json.loads(request.body)
 
-        correo = datos.get('correo')
-        contraseña = datos.get('contraseña')
+        correo = datos.get('correo', '').strip().lower()
+        contraseña = datos.get('contraseña', '')
 
         if not correo or not contraseña:
             return JsonResponse({
@@ -1226,9 +1228,28 @@ def api_login(request):
                 'mensaje': 'Correo o contraseña incorrectos'
             }, status=401)
 
+        # Generar token seguro para el dispositivo móvil
+        token = secrets.token_urlsafe(32)
+
+        # Guardar únicamente el hash del token
+        token_hash = hashlib.sha256(
+            token.encode('utf-8')
+        ).hexdigest()
+
+        # Vigencia de siete días
+        fecha_expiracion = timezone.now() + timedelta(days=7)
+
+        TokenMovil.objects.create(
+            usuario=usuario,
+            token_hash=token_hash,
+            fecha_expiracion=fecha_expiracion
+        )
+
         return JsonResponse({
             'success': True,
             'mensaje': 'Inicio de sesión correcto',
+            'token': token,
+            'expira': fecha_expiracion.isoformat(),
             'usuario': {
                 'id': usuario.id,
                 'nombre': usuario.nombre,
@@ -1244,6 +1265,302 @@ def api_login(request):
             'success': False,
             'mensaje': 'Los datos enviados no son válidos'
         }, status=400)
+
+
+@csrf_exempt
+def api_registro(request):
+
+    if request.method != 'POST':
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Método no permitido'
+        }, status=405)
+
+    nombre = request.POST.get('nombre', '').strip()
+    apellido = request.POST.get('apellido', '').strip()
+    correo = request.POST.get('correo', '').strip().lower()
+    telefono = request.POST.get('telefono', '').strip()
+    contrasena = (
+        request.POST.get('contrasena')
+        or request.POST.get('contraseña', '')
+    )
+
+    confirmar_contrasena = (
+        request.POST.get('confirmar_contrasena')
+        or request.POST.get('confirmar_contraseña', '')
+    )
+
+    foto = request.FILES.get('foto')
+
+    consentimiento = RegistroConsentimientoForm(request.POST)
+
+    # Validar campos obligatorios
+
+    if not all([nombre, apellido, correo, telefono,
+                contrasena, confirmar_contrasena]):
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Todos los campos son obligatorios'
+        }, status=400)
+
+    # Validar longitudes según el modelo
+    if len(nombre) > 100 or len(apellido) > 100:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'El nombre o apellido supera el máximo de 100 caracteres'
+        }, status=400)
+
+    if len(telefono) > 20:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'El teléfono supera el máximo de 20 caracteres'
+        }, status=400)
+
+    # Validar formato de correo
+    from django.core.validators import validate_email
+
+    try:
+        validate_email(correo)
+    except ValidationError:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'El correo electrónico no es válido'
+        }, status=400)
+
+    # Validar fotografía
+    if not foto:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Debes seleccionar una foto de perfil'
+        }, status=400)
+
+    # Validar consentimientos legales
+    if not consentimiento.is_valid():
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Debes aceptar por separado los Términos y Condiciones y autorizar el tratamiento de datos'
+        }, status=400)
+
+    # Validar coincidencia de contraseñas
+    if contrasena != confirmar_contrasena:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Las contraseñas no coinciden'
+        }, status=400)
+
+    # Validar contraseña con las reglas de Django
+    try:
+        validate_password(contrasena)
+    except ValidationError as error:
+        return JsonResponse({
+            'success': False,
+            'mensaje': ' '.join(error.messages)
+        }, status=400)
+
+    # Comprobar correo duplicado
+    if Usuario.objects.filter(correo__iexact=correo).exists():
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Ya existe una cuenta registrada con este correo'
+        }, status=409)
+
+    try:
+        with transaction.atomic():
+
+            usuario = Usuario.objects.create(
+                nombre=nombre,
+                apellido=apellido,
+                correo=correo,
+                telefono=telefono,
+                contraseña=make_password(contrasena),
+                tipo_usuario='cliente',
+                es_profesional=False,
+                foto=foto
+            )
+
+            # Obtener IP del cliente
+            forwarded_for = request.META.get(
+                'HTTP_X_FORWARDED_FOR', ''
+            )
+            ip = (
+                forwarded_for.split(',')[0].strip()
+                if forwarded_for
+                else request.META.get('REMOTE_ADDR')
+            )
+
+            if ip:
+                import ipaddress
+                try:
+                    ip = str(ipaddress.ip_address(ip))
+                except ValueError:
+                    ip = None
+
+            # Guardar evidencia legal inmutable
+            EvidenciaAceptacionLegal.objects.create(
+                usuario=usuario,
+                usuario_id_respaldo=str(usuario.pk),
+                correo_respaldo=usuario.correo,
+                ip_cliente=ip,
+                user_agent=request.META.get(
+                    'HTTP_USER_AGENT', ''
+                )[:1000],
+                version_terminos='1.0',
+                version_privacidad='1.0',
+                acepto_terminos=True,
+                autorizo_datos=True,
+                url_origen=request.build_absolute_uri(
+                    request.path
+                )[:500]
+            )
+
+            # Generar token móvil
+            token = secrets.token_urlsafe(32)
+
+            token_hash = hashlib.sha256(
+                token.encode('utf-8')
+            ).hexdigest()
+
+            fecha_expiracion = (
+                timezone.now() + timedelta(days=7)
+            )
+
+            TokenMovil.objects.create(
+                usuario=usuario,
+                token_hash=token_hash,
+                fecha_expiracion=fecha_expiracion
+            )
+
+        return JsonResponse({
+            'success': True,
+            'mensaje': 'Cuenta creada correctamente',
+            'token': token,
+            'expira': fecha_expiracion.isoformat(),
+            'usuario': {
+                'id': usuario.id,
+                'nombre': usuario.nombre,
+                'apellido': usuario.apellido,
+                'correo': usuario.correo,
+                'telefono': usuario.telefono,
+                'tipo_usuario': usuario.tipo_usuario,
+                'es_profesional': usuario.es_profesional,
+            }
+        }, status=201)
+
+    except Exception:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'No fue posible completar el registro. Verifica los datos e intenta nuevamente.'
+        }, status=500)
+
+
+def autenticar_token_movil(request):
+
+    # Obtener el encabezado Authorization
+    encabezado = request.headers.get('Authorization', '')
+
+    # Comprobar el formato Bearer
+    partes = encabezado.split()
+
+    if len(partes) != 2 or partes[0].lower() != 'bearer':
+        return None
+
+    token = partes[1]
+
+    # Calcular el hash SHA-256 del token recibido
+    token_hash = hashlib.sha256(
+        token.encode('utf-8')
+    ).hexdigest()
+
+    # Buscar un token vigente, no revocado
+    registro = TokenMovil.objects.select_related(
+        'usuario'
+    ).filter(
+        token_hash=token_hash,
+        fecha_revocacion__isnull=True,
+        fecha_expiracion__gt=timezone.now()
+    ).first()
+
+    if not registro:
+        return None
+
+    # Actualizar la fecha del último uso
+    registro.ultimo_uso = timezone.now()
+    registro.save(update_fields=['ultimo_uso'])
+
+    return registro.usuario
+
+
+@csrf_exempt
+def api_perfil(request):
+
+    if request.method != 'GET':
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Método no permitido'
+        }, status=405)
+
+    usuario = autenticar_token_movil(request)
+
+    if not usuario:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Token inválido, vencido o revocado'
+        }, status=401)
+
+    return JsonResponse({
+        'success': True,
+        'usuario': {
+            'id': usuario.id,
+            'nombre': usuario.nombre,
+            'apellido': usuario.apellido,
+            'correo': usuario.correo,
+            'telefono': usuario.telefono,
+            'tipo_usuario': usuario.tipo_usuario,
+            'es_profesional': usuario.es_profesional,
+            'estado_profesional': usuario.estado_profesional,
+            'saldo_pendiente': str(usuario.saldo_pendiente),
+            'foto': usuario.foto.url if usuario.foto else None,
+        }
+    })
+
+
+@csrf_exempt
+def api_logout(request):
+
+    if request.method != 'POST':
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Método no permitido'
+        }, status=405)
+
+    usuario = autenticar_token_movil(request)
+
+    if not usuario:
+        return JsonResponse({
+            'success': False,
+            'mensaje': 'Token inválido, vencido o revocado'
+        }, status=401)
+
+    encabezado = request.headers.get('Authorization', '')
+    token = encabezado.split()[1]
+
+    token_hash = hashlib.sha256(
+        token.encode('utf-8')
+    ).hexdigest()
+
+    TokenMovil.objects.filter(
+        token_hash=token_hash,
+        usuario=usuario,
+        fecha_revocacion__isnull=True
+    ).update(
+        fecha_revocacion=timezone.now()
+    )
+
+    return JsonResponse({
+        'success': True,
+        'mensaje': 'Sesión cerrada correctamente'
+    })
+
 
 def recuperar_contraseña(request):
 

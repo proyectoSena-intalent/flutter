@@ -1,8 +1,10 @@
 from django.urls import path
 from . import views
+from .pwa_views import service_worker
 
 
 urlpatterns = [
+    path('service-worker.js', service_worker, name='service_worker'),
     path('terminos-y-condiciones/', views.terminos_condiciones, name='terminos_condiciones'),
     path('politica-privacidad/', views.politica_privacidad, name='politica_privacidad'),
     path('registro/', views.registro, name='registro'),
@@ -10,6 +12,9 @@ urlpatterns = [
     path('recuperar-contrasena/',views.recuperar_contraseña,name='recuperar_contraseña'),
     path('restablecer-contrasena/<str:token>/',views.restablecer_contrasena,name='restablecer_contrasena'),
     path('api-login/', views.api_login, name='api_login'),
+    path('api-perfil/', views.api_perfil, name='api_perfil'),
+    path('api-logout/', views.api_logout, name='api_logout'),
+    path('api-registro/', views.api_registro, name='api_registro'),
     path('confirmar-servicio/<int:solicitud_id>/',views.confirmar_servicio,name='confirmar_servicio'),
     path('invitado/', views.invitado, name='invitado'),
     path('inicio/', views.inicio, name='inicio'),

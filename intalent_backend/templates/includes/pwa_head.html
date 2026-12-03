@@ -1,0 +1,19 @@
+﻿{% load static %}
+<link rel="manifest" type="application/manifest+json" href="{% static 'pwa/manifest.webmanifest' %}">
+<meta name="theme-color" content="#007bff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="InTalent">
+<link rel="apple-touch-icon" href="{% static 'img/icon-192.png' %}">
+
+<script>
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+            navigator.serviceWorker.register('/service-worker.js')
+                .catch(function (error) {
+                    console.error('Error al registrar el Service Worker:', error);
+                });
+        });
+    }
+</script>
