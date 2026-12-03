@@ -1,9 +1,12 @@
 
 from pathlib import Path
 import os
+import mimetypes
 import dj_database_url
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
+
+mimetypes.add_type('application/manifest+json', '.webmanifest')
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
